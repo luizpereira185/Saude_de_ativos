@@ -481,8 +481,9 @@ const PRESETS = [
           maquina:'falha nivel 1', duracao:'duracao (min)', classif:'classificacao', motivo:'1 por que', tipo:'efeito' } },
     par2:{ aba:'Paradas - Reatores', unid:'h', cols:{ data:'data', inicio:'hora inicio', fim:'hora fim', datafim:'data fim',
           planta:'reator', maquina:'equipamento', duracao:'duracao (min)', classif:'classificacao', motivo:'1 por que', tipo:'efeito' } },
-    // CMR de cada reator no mês: rateio do "CMR reatores" (coluna O) pelas horas de manutenção não programada de cada reator
-    cmrDeriv:{ base:'CMR reatores', classes:['MANUTENÇÃO MECÂNICA','MANUTENÇÃO ELÉTRICA'], tipo:'PARADA NÃO PROGRAMADA', n:8 } }
+    // CMR de cada reator no mês = o próprio "CMR reatores" do mês (coluna O), igual para os 8 reatores
+    extrasLetra:{ 'CMR reatores':'O' },
+    derivIgual:{ base:'CMR reatores' } }
 ];
 const letraIdx = L => [...String(L).toUpperCase()].reduce((n,ch)=>n*26+(ch.charCodeAt(0)-64),0)-1;
 const kAba = t => norm(t).replace(/[^a-z0-9]/g,'');
@@ -502,7 +503,9 @@ function presetPara(wb, nome){
         if (P.cmr.colGeral) cfg.cmr.colGeral=letraIdx(P.cmr.colGeral);
         if (P.cmr.subs) for (const [sb,nm] of Object.entries(P.cmr.subs)){ const j=acharCol(H,nm); if(j>=0) cfg.cmr.alvos[sb]=j; }
         if (P.cmr.hprog){ const j=acharCol(H,P.cmr.hprog); if(j>=0) cfg.cmr.colHprog=j; }
-        if (P.cmr.extras){ cfg.cmr.extras={}; for (const [k,v] of Object.entries(P.cmr.extras)){ const j=acharCol(H,v); if(j>=0) cfg.cmr.extras[k]=j; } }
+        if (P.cmr.extras){ cfg.cmr.extras={}; for (const [k,v] of Object.entries(P.cmr.extras)){ let j=acharCol(H,v);
+          if (j<0 && P.extrasLetra && P.extrasLetra[k]) j=letraIdx(P.extrasLetra[k]);   // título não achado: usa a letra fixa (ex.: coluna O)
+          if(j>=0) cfg.cmr.extras[k]=j; } }
       } } }
   for (const key of ['par','par2']){ const Q=P[key]; if(!Q) continue; const aba=acharAba(wb,Q.aba); if(!aba) continue;
     const aoa=aoaDe(wb,aba), hi=acharHdr(aoa,[Q.cols.maquina,Q.cols.duracao]); if(hi<0) continue;
@@ -522,7 +525,7 @@ function lerWorkbook(wb, nomeArq){
       if (pre.derivIgual){ cfg.derivIgual=pre.derivIgual; delete cfg.cmrDeriv; }
       if (pre.derivPorLinha){ cfg.derivPorLinha=pre.derivPorLinha; delete cfg.cmrDeriv; delete cfg.derivIgual; if (cfg.cmr) delete cfg.cmr.extras; }
       if (pre.par2 && (!cfg.par2 || !cfg.par2.aba || (cfg.cmrDeriv && (cfg.par2.cols||{}).tipo==null))) cfg.par2=pre.par2;
-      if (pre.cmr && pre.cmr.extras && cfg.cmr && !cfg.cmr.extras && cfg.cmr.aba===pre.cmr.aba) cfg.cmr.extras=pre.cmr.extras;
+      if (pre.cmr && pre.cmr.extras && cfg.cmr && (!cfg.cmr.extras || pre.derivIgual) && cfg.cmr.aba===pre.cmr.aba) cfg.cmr.extras=pre.cmr.extras;
       if (pre.cmr && pre.cmr.colHprog!=null && cfg.cmr && cfg.cmr.colHprog==null && cfg.cmr.aba===pre.cmr.aba) cfg.cmr.colHprog=pre.cmr.colHprog;
       if (!cfg.grupo) cfg.grupo=pre.grupo;
     }
@@ -987,6 +990,10 @@ function corCmr(c){ if(!c||c.v==null||c.meta==null) return 'var(--teal)';
 
 /* ---------- histórico diário das meias-luas (para comparar com o dia anterior) ---------- */
 let HIST={}; try{ HIST=JSON.parse(localStorage.getItem('dashCMR_hist')||'{}')||{}; }catch(e){}
+// limpeza única: apaga o histórico antigo dos reatores (vinha do rateio, valores errados de 17–25%)
+try{ if (localStorage.getItem('dashCMR_histFix')!=='reatores1'){
+  Object.values(HIST).forEach(d=>Object.keys(d||{}).forEach(k=>{ if(k.startsWith('Fosfato|Reator')) delete d[k]; }));
+  localStorage.setItem('dashCMR_hist', JSON.stringify(HIST)); localStorage.setItem('dashCMR_histFix','reatores1'); } }catch(e){}
 let snap={};
 const hojeISO=()=>iso(new Date());
 function anterior(key){ const h=hojeISO(); const ds=Object.keys(HIST).filter(d=>d<h && HIST[d] && HIST[d][key]!=null).sort(); if(!ds.length) return null; const d=ds[ds.length-1]; return {v:HIST[d][key], d}; }
