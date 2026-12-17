@@ -598,7 +598,10 @@ function selTipos(){return F.tipo?F.tipo.split('|').filter(Boolean):[]}
 const AND_FORA='ANDAIME FORA DO ESCOPO';
 function tipoOk(t,v){if(v==='NR-13')return isITI(t);if(eqN(v,AND_FORA))return tipoCls(t.tipo)==='and'&&!!t.foraEscopo;
   if(tipoCls(v)==='and')return tipoCls(t.tipo)==='and'&&!t.foraEscopo;return eqN(t.tipo,v)}
-function passTipo(t){const st=selTipos();return (!st.length||st.some(v=>tipoOk(t,v)))&&passTurno(t)}
+// Total da Grande Parada = Mandatório + Performance (773). Andaime fica à parte: aparece no card dele,
+// ao filtrar o tipo Andaime ou ao escolher um líder que só tem andaime.
+function andAParte(){if(selTipos().length)return false;if(F.lider&&!DB.tasks.some(t=>eqN(t.lider,F.lider)&&tipoCls(t.tipo)!=='and'))return false;return true}
+function passTipo(t){const st=selTipos();if(!st.length&&tipoCls(t.tipo)==='and'&&andAParte())return false;return (!st.length||st.some(v=>tipoOk(t,v)))&&passTurno(t)}
 function eqN(a,b){return norm(a)===norm(b)}
 function inDay(t,k){return String(k).split(',').some(d=>d==='semdata'?!!t.semData:(!t.semData&&t.ini<=d&&(t.fim||t.ini)>=d))}
 function semSel(){return String(F.dia).split(',').includes('semdata')}
@@ -765,7 +768,7 @@ function chartInner(tasks){
 }
 function filtText(){
   const p=[];if(F.lider)p.push('Líder: '+F.lider);if(F.dia)p.push((selDias().length>1?'Acumulado: ':'Dia: ')+fmtDias());if(F.area)p.push('Área: '+F.area);if(F.tipo)p.push('Tipo: '+selTipos().join(' + '));if(F.turno)p.push(TURNO_TXT[F.turno]);
-  return p.length?p.join(' · '):'Todas as atividades da Grande Parada';
+  return p.length?p.join(' · '):'Todas as atividades da Grande Parada (Mandatório + Performance; andaimes à parte)';
 }
 
 /* ===================== painel ===================== */
@@ -1380,7 +1383,20 @@ function syncTodas(){
   for(const r of rows){const t=par.get(r);
     if(!t){if(EXCLUIDAS.has(r.key))continue;const n=novaComPct(r);DB.tasks.push(n);ids.push(n.id);continue}
     if(t.key!==r.key){t.key=r.key;ids.push(t.id)}}
-  return ids;
+  // sobras = atividades de cargas antigas que não batem com nenhuma linha da planilha (viravam duplicadas)
+  const lancou=t=>(t.hist||[]).some(h=>h.by!=='Planilha');
+  const tok=x=>new Set(norm(x).split(/[^a-z0-9]+/).filter(w=>w.length>2));
+  const sim=(a,b)=>{const A=tok(a.name),B=tok(b.name);if(!A.size||!B.size)return 0;let i=0;for(const w of A)if(B.has(w))i++;return i/(A.size+B.size-i)+(a.equip&&norm(a.equip)===norm(b.equip)?.25:0)};
+  const sobras=pool.filter(t=>!usados.has(t)),apagar=new Set(),pegos=new Set();
+  for(const t of sobras){
+    if(lancou(t)){ // leva o que foi lançado para a atividade certa da planilha (a mais parecida, do mesmo tipo, ainda sem lançamento)
+      let best=null,bs=0;for(const c of par.values()){if(c===t||pegos.has(c)||lancou(c)||tipoCls(c.tipo)!==tipoCls(t.tipo))continue;const v=sim(t,c);if(v>bs){bs=v;best=c}}
+      if(!best||bs<.5)continue;
+      for(const k of ['pct','hist','upd','updBy','obs','acao','fotos','foto','turno'])if(t[k]!==undefined)best[k]=t[k];
+      pegos.add(best);ids.push(best.id)}
+    apagar.add(t.id)}
+  if(apagar.size){DB.tasks=DB.tasks.filter(t=>!apagar.has(t.id));for(const id of apagar){dirty.delete(id);if(window.__fbDelete)window.__fbDelete(id)}}
+  return ids.filter(id=>!apagar.has(id));
 }
 function syncDatasSeed(){
   const {byKey,byBase}=seedMap(),ids=[];
